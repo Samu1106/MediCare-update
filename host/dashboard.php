@@ -283,14 +283,21 @@ try {
                                             </span>
                                         </td>
                                         <td>
-                                            <button class="btn btn-sm btn-primary" onclick="viewAppointment(<?php echo $apt['id']; ?>)">
-                                                <i class="fas fa-eye"></i>
-                                            </button>
-                                            <?php if ($apt['status'] == 'scheduled'): ?>
-                                            <button class="btn btn-sm btn-danger" onclick="cancelAppointment(<?php echo $apt['id']; ?>)">
-                                                <i class="fas fa-times"></i>
-                                            </button>
-                                            <?php endif; ?>
+                                            <div class="btn-group btn-group-sm">
+                                                <button class="btn btn-primary" onclick="viewAppointment(<?php echo $apt['id']; ?>)">
+                                                    <i class="fas fa-eye"></i>
+                                                </button>
+                                                <button class="btn btn-success book-appointment" 
+                                                        data-patient-id="<?php echo $apt['patient_id']; ?>"
+                                                        data-patient-name="<?php echo htmlspecialchars($apt['patient_name']); ?>">
+                                                    <i class="fas fa-calendar-plus"></i>
+                                                </button>
+                                                <?php if ($apt['status'] == 'scheduled'): ?>
+                                                <button class="btn btn-danger" onclick="cancelAppointment(<?php echo $apt['id']; ?>)">
+                                                    <i class="fas fa-times"></i>
+                                                </button>
+                                                <?php endif; ?>
+                                            </div>
                                         </td>
                                     </tr>
                                     <?php endforeach; ?>
@@ -463,6 +470,208 @@ try {
                     .catch(error => console.error('Error:', error));
             }
         }
+
+        // Handle appointment booking
+        document.querySelectorAll('.book-appointment').forEach(button => {
+            button.addEventListener('click', function() {
+                const patientId = this.dataset.patientId;
+                const patientName = this.dataset.patientName;
+                
+                // Update modal title
+                document.getElementById('appointmentModalLabel').textContent = `Schedule Appointment for ${patientName}`;
+                
+                // Set patient ID in form
+                document.getElementById('patient_id').value = patientId;
+                
+                // Reset form
+                document.getElementById('appointmentForm').reset();
+                document.getElementById('provider_id').innerHTML = '<option value="">Select provider type first</option>';
+                document.getElementById('provider_id').disabled = true;
+                
+                // Show modal
+                new bootstrap.Modal(document.getElementById('appointmentModal')).show();
+            });
+        });
+
+        // Update providers list when type is selected
+        document.querySelectorAll('input[name="provider_type"]').forEach(radio => {
+            radio.addEventListener('change', function() {
+                const providerType = this.value;
+                const providerSelect = document.getElementById('provider_id');
+                
+                // Clear and disable select
+                providerSelect.innerHTML = '<option value="">Loading providers...</option>';
+                providerSelect.disabled = true;
+                
+                // Fetch providers
+                fetch(`../api/get_providers.php?type=${providerType}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success) {
+                            providerSelect.innerHTML = '<option value="">Select a provider</option>';
+                            data.providers.forEach(provider => {
+                                const option = document.createElement('option');
+                                option.value = provider.id;
+                                option.textContent = `${provider.name} - ${provider.specialization || provider.department}`;
+                                providerSelect.appendChild(option);
+                            });
+                            providerSelect.disabled = false;
+                        } else {
+                            providerSelect.innerHTML = '<option value="">Failed to load providers</option>';
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error:', error);
+                        providerSelect.innerHTML = '<option value="">Failed to load providers</option>';
+                    });
+            });
+        });
+
+        // Handle appointment form submission
+        document.getElementById('appointmentForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            if (this.checkValidity()) {
+                const formData = new FormData(this);
+                
+                fetch('../api/schedule_appointment.php', {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => response.json())
+                .then(result => {
+                    if (result.success) {
+                        bootstrap.Modal.getInstance(document.getElementById('appointmentModal')).hide();
+                        showNotification('Appointment scheduled successfully!', 'success');
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        showNotification(result.message || 'Failed to schedule appointment', 'danger');
+                    }
+                })
+                .catch(error => {
+                    console.error('Error:', error);
+                    showNotification('An error occurred. Please try again.', 'danger');
+                });
+            }
+            
+            this.classList.add('was-validated');
+        });
+    </script>
+
+    <!-- Appointment Booking Modal -->
+    <div class="modal fade" id="appointmentModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="appointmentModalLabel">Schedule Appointment</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="appointmentForm" class="needs-validation" novalidate>
+                        <input type="hidden" name="csrf_token" value="<?php echo $security->getCSRFToken(); ?>">
+                        <input type="hidden" name="patient_id" id="patient_id">
+                        
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Provider Type*</label>
+                                <div class="btn-group w-100" role="group">
+                                    <input type="radio" class="btn-check" name="provider_type" 
+                                           id="doctor" value="doctor" required>
+                                    <label class="btn btn-outline-primary" for="doctor">
+                                        <i class="fas fa-user-md me-2"></i>Doctor
+                                    </label>
+                                    
+                                    <input type="radio" class="btn-check" name="provider_type" 
+                                           id="nurse" value="nurse" required>
+                                    <label class="btn btn-outline-primary" for="nurse">
+                                        <i class="fas fa-user-nurse me-2"></i>Nurse
+                                    </label>
+                                </div>
+                                <div class="invalid-feedback">Please select a provider type.</div>
+                            </div>
+                            
+                            <div class="col-md-6">
+                                <label for="provider_id" class="form-label">Select Provider*</label>
+                                <select class="form-select" id="provider_id" name="provider_id" required disabled>
+                                    <option value="">Select provider type first</option>
+                                </select>
+                                <div class="invalid-feedback">Please select a provider.</div>
+                            </div>
+                            
+                            <div class="col-md-6">
+                                <label for="appointment_date" class="form-label">Date*</label>
+                                <input type="text" class="form-control" id="appointment_date" 
+                                       name="appointment_date" required>
+                                <div class="invalid-feedback">Please select a date.</div>
+                            </div>
+                            
+                            <div class="col-md-6">
+                                <label for="appointment_time" class="form-label">Time*</label>
+                                <input type="text" class="form-control" id="appointment_time" 
+                                       name="appointment_time" required>
+                                <div class="invalid-feedback">Please select a time.</div>
+                            </div>
+                            
+                            <div class="col-12">
+                                <label for="appointment_type" class="form-label">Appointment Type*</label>
+                                <select class="form-select" id="appointment_type" name="appointment_type" required>
+                                    <option value="">Select type</option>
+                                    <option value="routine_checkup">Routine Checkup</option>
+                                    <option value="follow_up">Follow-up</option>
+                                    <option value="medication_review">Medication Review</option>
+                                    <option value="wound_care">Wound Care</option>
+                                    <option value="vital_signs">Vital Signs Check</option>
+                                    <option value="lab_work">Lab Work</option>
+                                    <option value="therapy">Therapy Session</option>
+                                    <option value="emergency">Emergency Visit</option>
+                                </select>
+                                <div class="invalid-feedback">Please select appointment type.</div>
+                            </div>
+                            
+                            <div class="col-12">
+                                <label for="notes" class="form-label">Notes</label>
+                                <textarea class="form-control" id="notes" name="notes" rows="3"
+                                          placeholder="Additional notes or special instructions..."></textarea>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" form="appointmentForm" class="btn btn-primary">
+                        <i class="fas fa-calendar-check me-2"></i>Schedule Appointment
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Include Flatpickr -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+    
+    <script>
+        // Initialize Flatpickr date and time pickers
+        flatpickr("#appointment_date", {
+            minDate: "today",
+            maxDate: new Date().fp_incr(60), // Allow booking up to 60 days in advance
+            disable: [
+                function(date) {
+                    // Disable Sundays
+                    return date.getDay() === 0;
+                }
+            ],
+            dateFormat: "Y-m-d"
+        });
+
+        flatpickr("#appointment_time", {
+            enableTime: true,
+            noCalendar: true,
+            dateFormat: "H:i",
+            minTime: "09:00",
+            maxTime: "17:00",
+            minuteIncrement: 30
+        });
     </script>
 </body>
 </html>
